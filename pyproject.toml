@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pysandboxing"
+version = "0.1.6"
+description = "A Python module for sandboxing code with restricted imports and timeout enforcement (Linux/macOS only)"
+readme = "README.md"
+requires-python = ">=3.6"
+license = { text = "MIT" }
+authors = [
+  { name = "Libardo Ramirez Tirado", email = "libar@libardoramirez.com" }
+]
+keywords = ["sandboxing", "security"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+]
+
+[project.urls]
+Homepage = "https://github.com/libardoram/pysandboxing"
+Repository = "https://github.com/libardoram/pysandboxing"
+
+[tool.setuptools.packages.find]
+include = ["pysandboxing*"]
+

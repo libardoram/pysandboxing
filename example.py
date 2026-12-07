@@ -1,10 +1,10 @@
-import pysandboxing.sandbox as sandbox
+"""Backward-compatible entrypoint.
 
-import subprocess # This will fail
+Use demo.py as the single source usage example.
+"""
 
-print("Example")
+from demo import main
 
-subprocess.run(["ls", "-l"])  # This will fail
 
-while True:
-    pass  # This will fail after 60 seconds
+if __name__ == "__main__":
+    main()

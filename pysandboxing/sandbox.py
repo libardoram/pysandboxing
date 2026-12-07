@@ -1,18 +1,15 @@
-import sys
-import signal
+import inspect
 import logging
 import os
-import inspect
+import signal
+import sys
 
-# Configure logging to log to a file (e.g., 'blocked_imports.log')
-logging.basicConfig(
-    level=logging.WARNING,  # Set to WARNING level to capture restricted imports
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+
+logger = logging.getLogger("pysandboxing")
 
 
 # Restrict modules
-restricted_modules = {
+RESTRICTED_MODULES = {
     # OS & System-Level Access
     "os", "subprocess", "sys", "threading", "socket", "multiprocessing", "ctypes", "resource",
 
@@ -37,46 +34,69 @@ restricted_modules = {
     "trace", "tracemalloc", "pdb", "cProfile",
 }
 
+
+class SandboxViolationError(RuntimeError):
+    """Raised when restricted functionality is used while strict-exit mode is disabled."""
+
+
+class SandboxTimeoutError(TimeoutError):
+    """Raised when execution exceeds the configured timeout in non-strict mode."""
+
+
+def _strict_exit_enabled() -> bool:
+    value = os.getenv("PYSANDBOX_STRICT_EXIT", "1").strip().lower()
+    return value in {"1", "true", "yes", "on"}
+
+
+def _find_originating_python_file(start_frame):
+    caller_frame = start_frame
+    while caller_frame:
+        filename = caller_frame.f_code.co_filename
+        if filename.endswith(".py") and not filename.endswith("sandbox.py"):
+            return os.path.abspath(filename)
+        caller_frame = caller_frame.f_back
+    return "unknown"
+
+
+def _is_restricted_module(fullname: str) -> bool:
+    return any(
+        fullname == restricted or fullname.startswith(f"{restricted}.")
+        for restricted in RESTRICTED_MODULES
+    )
+
+
+def _enforce(message: str, exception_type):
+    logger.warning(message)
+    if _strict_exit_enabled():
+        sys.exit(1)
+    raise exception_type(message)
+
 class RestrictedImportFinder:
     def find_spec(self, fullname, path, target=None):
-        if fullname in restricted_modules:
-            # Get the caller's frame info
+        if _is_restricted_module(fullname):
             caller_frame = inspect.currentframe().f_back
-            calling_file = "unknown"
-            
-            # Walk up the stack to find the originating .py file
-            while caller_frame:
-                filename = caller_frame.f_code.co_filename
-                if filename.endswith('.py') and not filename.endswith('sandbox.py'):
-                    calling_file = os.path.abspath(filename)  # Get full path
-                    break
-                caller_frame = caller_frame.f_back
-            
-            logging.warning(f"Import of module '{fullname}' is restricted in file '{calling_file}'")
-            sys.exit(1)
+            calling_file = _find_originating_python_file(caller_frame)
+            _enforce(
+                f"Import of module '{fullname}' is restricted in file '{calling_file}'",
+                SandboxViolationError,
+            )
         return None  # Allow normal import process
 
 # Insert our custom finder at the beginning of the import system
 sys.meta_path.insert(0, RestrictedImportFinder())
 
-TIMEOUT_SECONDS = int(os.getenv('PYSANDBOX_TIMEOUT', 6))  # Set timeout duration from environment or default to 60 seconds
+TIMEOUT_SECONDS = int(
+    os.getenv("PYSANDBOX_TIMEOUT", 6)
+)  # Set timeout duration from environment or default to 6 seconds
 
 def timeout_handler(signum, frame):
     """ Handler for forced termination on timeout. """
-    # Get the caller's frame info
     caller_frame = frame
-    calling_file = "unknown"
-    
-    # Walk up the stack to find the originating .py file
-    while caller_frame:
-        filename = caller_frame.f_code.co_filename
-        if filename.endswith('.py') and not filename.endswith('sandbox.py'):
-            calling_file = os.path.abspath(filename)  # Get full path
-            break
-        caller_frame = caller_frame.f_back
-    
-    logging.warning(f"Execution stopped due to possible infinite loop in {calling_file}!")
-    sys.exit(1)  # Forcefully exit the process
+    calling_file = _find_originating_python_file(caller_frame)
+    _enforce(
+        f"Execution stopped due to possible infinite loop in {calling_file}!",
+        SandboxTimeoutError,
+    )
 
 # Set the alarm timeout when the sandbox is imported
 signal.signal(signal.SIGALRM, timeout_handler)
